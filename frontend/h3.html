@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Google Map</title>
+    <!-- Use Tailwind CSS for easy styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for the map container to ensure it fills the viewport */
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+        }
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center justify-center p-4 h-screen font-sans">
+
+    <div class="w-full h-1/2 md:h-2/3 lg:h-3/4 rounded-lg overflow-hidden shadow-xl border-4 border-white mb-4">
+        <!-- The map will be rendered in this div -->
+        <div id="map" class="h-full w-full"></div>
+    </div>
+
+    <!-- Container for displaying coordinates and form elements -->
+    <div class="bg-white rounded-xl shadow-lg p-6 w-full max-w-4xl text-center">
+        <h1 class="text-3xl font-bold text-gray-800 mb-2">Click the Map!</h1>
+        <p class="text-gray-600 mb-4">Click any location on the map above to see its latitude and longitude.</p>
+        
+        <!-- Two-column layout for coordinates/temperatures and form elements -->
+        <div class="flex flex-col md:flex-row justify-between md:space-x-4">
+            <!-- Left section for displaying coordinates and temperatures -->
+            <div class="w-full md:w-1/2 flex flex-col items-center">
+                <!-- Coordinates Display -->
+                <div id="coordinates-display-container" class="w-full bg-blue-50 text-blue-700 font-mono p-3 rounded-lg text-lg mb-4 flex flex-col items-center justify-center">
+                    <p class="mb-2"><span class="font-bold">Latitude:</span> <span id="lat-val">N/A</span></p>
+                    <p><span class="font-bold">Longitude:</span> <span id="lng-val">N/A</span></p>
+                </div>
+                
+                <!-- Temperature Display Panel -->
+                <div id="temperature-display-container" class="w-full mt-4 p-4 rounded-lg bg-gray-50 text-gray-700 text-lg hidden">
+                    <h2 class="text-2xl font-semibold mb-2">Temperature Forecast</h2>
+                    <div id="temp-circles" class="flex flex-wrap justify-center items-center gap-4">
+                        <!-- Temperature circles will be rendered here -->
+                    </div>
+                    <!-- Legend for the colors -->
+                    <div class="mt-4 text-sm text-left">
+                        <p class="font-medium">Legend:</p>
+                        <ul class="list-none space-y-1 mt-1">
+                            <li><span class="inline-block w-3 h-3 rounded-full bg-blue-400 mr-2"></span> &lt; 55°F: Too Cold</li>
+                            <li><span class="inline-block w-3 h-3 rounded-full bg-blue-200 mr-2"></span> 55-61°F: Cold (Short Runs)</li>
+                            <li><span class="inline-block w-3 h-3 rounded-full bg-green-400 mr-2"></span> 61-69°F: Perfect</li>
+                            <li><span class="inline-block w-3 h-3 rounded-full bg-yellow-400 mr-2"></span> 69-75°F: Warm (Short Runs)</li>
+                            <li><span class="inline-block w-3 h-3 rounded-full bg-red-400 mr-2"></span> &gt; 75°F: Too Hot</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right section for date, time, and submit button -->
+            <div class="w-full md:w-1/2 flex flex-col items-center space-y-4 mt-4 md:mt-0">
+                <div class="flex flex-col items-center w-full">
+                    <label for="date-selector" class="text-gray-700 font-medium mb-1">Select Date:</label>
+                    <input type="date" id="date-selector" class="rounded-lg border-2 border-gray-300 p-2 w-full focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+                <div class="flex items-center justify-center space-x-2 w-full">
+                    <label for="hour-selector" class="text-gray-700 font-medium">Select Time:</label>
+                    <select id="hour-selector" class="rounded-lg border-2 border-gray-300 p-2 focus:outline-none focus:ring-2 focus:ring-blue-500"></select>
+                    <select id="ampm-selector" class="rounded-lg border-2 border-gray-300 p-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="AM">AM</option>
+                        <option value="PM">PM</option>
+                    </select>
+                </div>
+                <button id="submit-button" class="bg-blue-600 text-white font-bold py-3 px-6 rounded-lg shadow-md hover:bg-blue-700 transition duration-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 w-full">
+                    Submit
+                </button>
+            </div>
+        </div>
+
+        <!-- Submission message display -->
+        <div id="status-display" class="mt-4 p-3 rounded-lg text-lg hidden">
+            <p id="submission-message" class="font-bold"></p>
+        </div>
+    </div>
+
+    <!-- The Google Maps JavaScript API script -->
+    <script>
+        // --- IMPORTANT: Replace "YOUR_API_KEY" with your actual Google Maps API Key ---
+        // To get a key: https://developers.google.com/maps/documentation/javascript/get-api-key
+        // You must enable the "Maps JavaScript API" in the Google Cloud Console.
+        const apiKey = ""; 
+
+        let map;
+
+        /**
+         * Initializes the map and adds the click listener.
+         */
+        async function initMap() {
+            // Check if the API key is a placeholder
+            if (apiKey === "YOUR_API_KEY" || apiKey === "") {
+                const errorElement = document.getElementById('status-display');
+                errorElement.classList.remove('hidden');
+                errorElement.classList.add('bg-red-50', 'text-red-700', 'font-bold');
+                document.getElementById('submission-message').innerHTML = `<p>Please replace 'YOUR_API_KEY' in the code with your actual Google Maps API key to see the map.</p>`;
+                return;
+            }
+
+            // Await the map module to load
+            const { Map } = await google.maps.importLibrary("maps");
+            
+            // Default location (e.g., San Francisco)
+            const defaultLocation = { lat: 37.7749, lng: -122.4194 };
+
+            map = new Map(document.getElementById("map"), {
+                center: defaultLocation,
+                zoom: 10,
+                mapId: "DEMO_MAP_ID", // Recommended for custom styling
+            });
+
+            // Add a click event listener to the map
+            map.addListener("click", (mapsMouseEvent) => {
+                const lat = mapsMouseEvent.latLng.lat();
+                const lng = mapsMouseEvent.latLng.lng();
+
+                // 1. Display the latitude and longitude on the page
+                const statusDisplay = document.getElementById('status-display');
+                const submissionMessage = document.getElementById('submission-message');
+                
+                document.getElementById('lat-val').textContent = lat.toFixed(6);
+                document.getElementById('lng-val').textContent = lng.toFixed(6);
+
+                // Clear any previous submission messages
+                statusDisplay.classList.add('hidden');
+                submissionMessage.textContent = "";
+
+                // 2. Log the coordinates to the console.
+                console.log(`Location selected: Latitude: ${lat}, Longitude: ${lng}`);
+            });
+
+            setupForm(); // Call the function to set up the form
+        }
+
+        /**
+         * Sets up the date, time, and submit button logic.
+         */
+        function setupForm() {
+            // 1. Date Selector
+            const dateSelector = document.getElementById('date-selector');
+            const today = new Date();
+            const todayString = today.toISOString().split('T')[0];
+            dateSelector.value = todayString;
+            dateSelector.min = todayString;
+
+            const maxDate = new Date();
+            maxDate.setDate(today.getDate() + 5);
+            const maxDateString = maxDate.toISOString().split('T')[0];
+            dateSelector.max = maxDateString;
+
+            // 2. Time Selector (Hours)
+            const hourSelector = document.getElementById('hour-selector');
+            for (let i = 1; i <= 12; i++) {
+                const option = document.createElement('option');
+                option.value = i;
+                option.textContent = i;
+                hourSelector.appendChild(option);
+            }
+            // Set default hour to current hour
+            const now = new Date();
+            let currentHour = now.getHours();
+            const isPM = currentHour >= 12;
+            currentHour = currentHour % 12 || 12; // Convert to 12-hour format (12:00 PM and 12:00 AM)
+            hourSelector.value = currentHour;
+
+            // 3. Time Selector (AM/PM)
+            const ampmSelector = document.getElementById('ampm-selector');
+            ampmSelector.value = isPM ? "PM" : "AM";
+
+            // 4. Submit Button
+            const submitButton = document.getElementById('submit-button');
+            submitButton.addEventListener('click', () => {
+                const lat = document.getElementById('lat-val').textContent;
+                const lng = document.getElementById('lng-val').textContent;
+                const date = dateSelector.value;
+                const hour = hourSelector.value;
+                const ampm = ampmSelector.value;
+                
+                const statusDisplay = document.getElementById('status-display');
+                const submissionMessage = document.getElementById('submission-message');
+
+                // Check if a location has been selected
+                if (lat === "N/A" || lng === "N/A") {
+                    statusDisplay.classList.remove('hidden');
+                    statusDisplay.classList.add('bg-red-50', 'text-red-700');
+                    submissionMessage.textContent = "Please click on the map to select a location first.";
+                    return;
+                }
+
+                // Construct the JSON payload to send in the POST request body
+                const payload = {
+                    latitude: parseFloat(lat),
+                    longitude: parseFloat(lng),
+                    req_date: date,
+                    req_time: `${hour} ${ampm}` // Combine hour and AM/PM into a single string
+                };
+                
+                console.log("Sending data to backend:", payload);
+
+                // Send the data using fetch with a POST request
+                fetch('http://127.0.0.1:8000/data', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(payload),
+                })
+                    .then(response => {
+                        if (!response.ok) {
+                            throw new Error(`HTTP error! status: ${response.status}`);
+                        }
+                        return response.json();
+                    })
+                    .then(temperatures => {
+                        console.log('Successfully submitted data. Received temperatures:', temperatures);
+                        statusDisplay.classList.remove('hidden', 'bg-red-50', 'text-red-700');
+                        statusDisplay.classList.add('bg-green-50', 'text-green-700');
+                        submissionMessage.textContent = "Data successfully submitted! Weather forecast retrieved.";
+                        displayTemperatures(temperatures);
+                    })
+                    .catch(error => {
+                        console.error('Submission failed:', error);
+                        statusDisplay.classList.remove('hidden', 'bg-green-50', 'text-green-700');
+                        statusDisplay.classList.add('bg-red-50', 'text-red-700');
+                        submissionMessage.textContent = "Error submitting data. Please check the console for details.";
+                    });
+            });
+        }
+        
+        /**
+         * Displays the received temperature data with color-coding.
+         * @param {number[]} temperatures - An array of temperature values.
+         */
+        function displayTemperatures(temperatures) {
+            const container = document.getElementById('temperature-display-container');
+            const circlesContainer = document.getElementById('temp-circles');
+            
+            // Clear any previous temperature displays
+            circlesContainer.innerHTML = '';
+            
+            temperatures.forEach(temp => {
+                let colorClass;
+                let condition;
+
+                if (temp < 55) {
+                    colorClass = 'bg-blue-400';
+                    condition = 'Too Cold';
+                } else if (temp >= 55 && temp <= 61) {
+                    colorClass = 'bg-blue-200';
+                    condition = 'Cold';
+                } else if (temp > 61 && temp <= 69) {
+                    colorClass = 'bg-green-400';
+                    condition = 'Perfect';
+                } else if (temp > 69 && temp <= 75) {
+                    colorClass = 'bg-yellow-400';
+                    condition = 'Warm';
+                } else { // temp > 75
+                    colorClass = 'bg-red-400';
+                    condition = 'Too Hot';
+                }
+
+                // Create a div for each temperature circle
+                const tempDiv = document.createElement('div');
+                tempDiv.className = `flex flex-col items-center justify-center w-20 h-20 rounded-full text-white font-bold text-sm shadow-md ${colorClass}`;
+                tempDiv.innerHTML = `<p>${temp}°F</p><span class="text-xs mt-1">${condition}</span>`;
+                
+                circlesContainer.appendChild(tempDiv);
+            });
+            
+            container.classList.remove('hidden');
+        }
+
+        // Asynchronously loads the Google Maps API
+        function loadMapsScript() {
+            const script = document.createElement('script');
+            script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&callback=initMap&libraries=maps&v=beta`;
+            script.defer = true;
+            document.head.appendChild(script);
+        }
+
+        window.onload = loadMapsScript;
+    </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# Ignore all files in the server directory, then un-ignore the ones we need
+/server/*
+!/server/weather.py
+!/server/requirements.txt
+
+# Ignore all files in the frontend directory, then un-ignore the one we need
+/frontend/*
+!/frontend/h3.html
+
+# Ignore common system and temporary files
+.DS_Store
+*.pyc
+__pycache__/
